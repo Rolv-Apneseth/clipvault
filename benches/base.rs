@@ -18,6 +18,7 @@ use clipvault::{
 };
 #[cfg(feature = "bench_mem")]
 use divan::AllocProfiler;
+use divan::Bencher;
 use tempfile::NamedTempFile;
 #[cfg(feature = "bench_mem")]
 #[global_allocator]
@@ -39,36 +40,41 @@ static DB: LazyLock<NamedTempFile> = LazyLock::new(|| {
 });
 
 #[divan::bench(args = [1, 10, 100, 10_000, 100_000, 1_000_000], sample_size=10)]
-fn store(n: usize) {
+fn store(bencher: Bencher, n: usize) {
     let db = get_temp();
-
     let args = StoreArgs::default();
     let bytes = "0".repeat(n).into_bytes();
-    store::execute_with_source(db.path(), args, Cursor::new(bytes)).expect("failed to store");
+
+    bencher.bench_local(|| {
+        store::execute_with_source(db.path(), args.clone(), Cursor::new(bytes.clone()))
+            .expect("failed to store");
+    })
 }
 
 #[divan::bench(args = [1, 5, 10, 25, 50, 100, 1000], sample_size=10)]
-fn list(n: usize) {
+fn list(bencher: Bencher, n: usize) {
     let path_db = DB.path();
-
     let args = ListArgs {
         max_preview_width: n,
         ..Default::default()
     };
 
-    list::execute_without_output(path_db, args).expect("failed to list");
+    bencher.bench_local(|| {
+        list::execute_without_output(path_db, args.clone()).expect("failed to list");
+    })
 }
 
 #[divan::bench(args = [-100000, -1, 0, 1, 100000], sample_size=100)]
-fn get(n: isize) {
+fn get(bencher: Bencher, n: isize) {
     let path_db = DB.path();
-
     let args = GetDelArgs {
         input: String::new(),
         index: Some(n),
     };
 
-    get::execute_without_output(path_db, args).expect("failed to get");
+    bencher.bench_local(|| {
+        get::execute_without_output(path_db, args.clone()).expect("failed to get");
+    });
 }
 
 fn main() {

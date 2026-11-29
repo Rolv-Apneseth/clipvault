@@ -54,7 +54,7 @@ pub enum Commands {
     Clear,
 }
 
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Clone, clap::Args)]
 pub struct StoreArgs {
     /// Maximum number of entries to store.
     ///
@@ -139,7 +139,7 @@ impl Default for StoreArgs {
     }
 }
 
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Clone, clap::Args)]
 pub struct ListArgs {
     /// Maximum width in characters for the previews.
     ///
@@ -176,7 +176,7 @@ impl Default for ListArgs {
     }
 }
 
-#[derive(Debug, Default, clap::Args)]
+#[derive(Debug, Default, Clone, clap::Args)]
 pub struct GetDelArgs {
     /// The selected row from `clipvault list`, or just the ID of the entry.
     ///

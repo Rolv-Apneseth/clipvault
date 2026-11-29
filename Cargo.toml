@@ -47,6 +47,7 @@ wayrs-protocols = { version = "0.14", features = [
 unicode-segmentation = { version = "1.13" }        # Limit preview width by grapheme clusters
 miette = { version = "7.6", features = ["fancy"] } # Fancy errors
 regex = { version = "1.13" }                       # Support ignore patterns defined by the user
+ordered-channel = { version = "1.2.0" }            # Order preview outputs processed by multiple threads
 
 [patch.crates-io]
 wayrs-client = { git = "https://github.com/Rolv-Apneseth/wayrs.git", branch = "update_quick_xml" }

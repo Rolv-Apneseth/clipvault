@@ -116,21 +116,6 @@ pub fn execute_with_source(path_db: &Path, args: StoreArgs, mut source: impl Rea
         return Ok(());
     }
 
-    // Check user-provided ignore patterns
-    if let Some(regexes) = ignore_pattern
-        && !regexes.is_empty()
-        && matches!(
-            content_inspector::inspect(&buf),
-            ContentType::UTF_8 | ContentType::UTF_8_BOM
-        )
-        && regexes
-            .iter()
-            .any(|re| re.is_match(&String::from_utf8_lossy(&buf)))
-    {
-        tracing::debug!("content matched an ignore pattern");
-        return Ok(());
-    }
-
     // Check user-provided window ignore patterns
     if let Some(regexes) = window_ignore_pattern
         && !regexes.is_empty()
@@ -172,6 +157,18 @@ pub fn execute_with_source(path_db: &Path, args: StoreArgs, mut source: impl Rea
     let entry = {
         // Inspect the content type
         let content_type = content_inspector::inspect(&buf);
+
+        // Check user-provided ignore patterns
+        if let Some(regexes) = ignore_pattern
+            && !regexes.is_empty()
+            && matches!(content_type, ContentType::UTF_8 | ContentType::UTF_8_BOM)
+            && regexes
+                .iter()
+                .any(|re| re.is_match(&String::from_utf8_lossy(&buf)))
+        {
+            tracing::debug!("content matched an ignore pattern");
+            return Ok(());
+        }
 
         // Store extra information for images and other binary data
         let (mut mimetype, mut extra_preview_data) = (None, None);

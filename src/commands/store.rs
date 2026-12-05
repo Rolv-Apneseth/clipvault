@@ -59,6 +59,33 @@ pub fn execute_with_source(path_db: &Path, args: StoreArgs, mut source: impl Rea
         bail!("minimum entry length ({min_bytes}) exceeds maximum entry length ({max_bytes})");
     }
 
+    // Check user-provided window ignore patterns
+    if let Some(regexes) = window_ignore_pattern
+        && !regexes.is_empty()
+    {
+        match get_active_toplevel() {
+            Ok(Some(active_top_window)) => {
+                let title = active_top_window
+                    .title
+                    .unwrap_or_else(|| String::from("[untitled]"));
+                let app_id = active_top_window
+                    .app_id
+                    .unwrap_or_else(|| String::from("[unknown]"));
+                let haystack = format!("{app_id}: {title}");
+
+                tracing::debug!("focused window: ({haystack})");
+                if regexes.iter().any(|re| re.is_match(&haystack)) {
+                    tracing::debug!("Focused window ({haystack}) matched an ignore pattern");
+                    return Ok(());
+                } else {
+                    tracing::trace!("Focused window ({haystack}) did not match any ignore pattern");
+                }
+            }
+            Ok(None) => tracing::warn!("No focused window found"),
+            Err(e) => tracing::error!("Failed to get the active toplevel: {e}"),
+        }
+    }
+
     // Set by `wl-clipboard`
     if let Ok(s) = std::env::var("CLIPBOARD_STATE") {
         tracing::debug!("CLIPBOARD_STATE={s}");
@@ -114,33 +141,6 @@ pub fn execute_with_source(path_db: &Path, args: StoreArgs, mut source: impl Rea
     if buf.trim_ascii().is_empty() {
         tracing::debug!("only ASCII whitespace content");
         return Ok(());
-    }
-
-    // Check user-provided window ignore patterns
-    if let Some(regexes) = window_ignore_pattern
-        && !regexes.is_empty()
-    {
-        match get_active_toplevel() {
-            Ok(Some(active_top_window)) => {
-                let title = active_top_window
-                    .title
-                    .unwrap_or_else(|| String::from("[untitled]"));
-                let app_id = active_top_window
-                    .app_id
-                    .unwrap_or_else(|| String::from("[unknown]"));
-                let haystack = format!("{app_id}: {title}");
-
-                tracing::debug!("focused window: ({haystack})");
-                if regexes.iter().any(|re| re.is_match(&haystack)) {
-                    tracing::debug!("Focused window ({haystack}) matched an ignore pattern");
-                    return Ok(());
-                } else {
-                    tracing::trace!("Focused window ({haystack}) did not match any ignore pattern");
-                }
-            }
-            Ok(None) => tracing::warn!("No focused window found"),
-            Err(e) => tracing::error!("Failed to get the active toplevel: {e}"),
-        }
     }
 
     // Setup additional data to be stored for the entry

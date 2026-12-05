@@ -28,6 +28,7 @@ use crate::{
             upsert_entry,
         },
     },
+    logging::trace_err,
     utils::{
         decode_image,
         get_mimetype,
@@ -82,7 +83,7 @@ pub fn execute_with_source(path_db: &Path, args: StoreArgs, mut source: impl Rea
                 }
             }
             Ok(None) => tracing::warn!("No focused window found"),
-            Err(e) => tracing::error!("Failed to get the active toplevel: {e}"),
+            Err(e) => trace_err(&e.wrap_err("Failed to get the active toplevel")),
         }
     }
 

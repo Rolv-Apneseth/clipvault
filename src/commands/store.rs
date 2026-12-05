@@ -143,16 +143,6 @@ pub fn execute_with_source(path_db: &Path, args: StoreArgs, mut source: impl Rea
         }
     }
 
-    // Only get DB connection after parsing STDIN - avoid locking
-    let conn = &init_db(path_db)?;
-
-    // Delete old entries
-    let max_age = max_age.as_secs();
-    if max_age != 0 {
-        let timestamp = now() - max_age;
-        delete_entries_older_than(conn, timestamp)?;
-    }
-
     // Setup additional data to be stored for the entry
     let entry = {
         // Inspect the content type
@@ -193,6 +183,18 @@ pub fn execute_with_source(path_db: &Path, args: StoreArgs, mut source: impl Rea
             ..Default::default()
         }
     };
+
+    // Only get DB connection after we're ready to execute queries:
+    // - after parsing STDIN (avoid locking)
+    // - after setting up the clipboard entry
+    let conn = &init_db(path_db)?;
+
+    // Delete old entries
+    let max_age = max_age.as_secs();
+    if max_age != 0 {
+        let timestamp = now() - max_age;
+        delete_entries_older_than(conn, timestamp)?;
+    }
 
     // Upsert new entry
     upsert_entry(conn, entry)?;

@@ -12,7 +12,7 @@ use miette::{
     Context,
     IntoDiagnostic,
     Result,
-    miette,
+    bail,
 };
 
 use super::extract_id;
@@ -51,7 +51,7 @@ fn get_entry_rel(path_db: &Path, i: isize) -> Result<ClipboardEntry> {
 
     let len = count_entries(conn)?;
     if len == 0 {
-        return Err(miette!("there are currently no saved clipboard entries"));
+        bail!("there are currently no saved clipboard entries");
     }
 
     let index = wrap_index(len, i);

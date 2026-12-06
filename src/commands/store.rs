@@ -28,6 +28,7 @@ use crate::{
             upsert_entry,
         },
     },
+    logging::trace_err,
     utils::{
         decode_image,
         get_mimetype,
@@ -57,6 +58,33 @@ pub fn execute_with_source(path_db: &Path, args: StoreArgs, mut source: impl Rea
     // Min conflicts with max
     if min_bytes > max_bytes {
         bail!("minimum entry length ({min_bytes}) exceeds maximum entry length ({max_bytes})");
+    }
+
+    // Check user-provided window ignore patterns
+    if let Some(regexes) = window_ignore_pattern
+        && !regexes.is_empty()
+    {
+        match get_active_toplevel() {
+            Ok(Some(active_top_window)) => {
+                let title = active_top_window
+                    .title
+                    .unwrap_or_else(|| String::from("[untitled]"));
+                let app_id = active_top_window
+                    .app_id
+                    .unwrap_or_else(|| String::from("[unknown]"));
+                let haystack = format!("{app_id}: {title}");
+
+                tracing::debug!("focused window: ({haystack})");
+                if regexes.iter().any(|re| re.is_match(&haystack)) {
+                    tracing::debug!("Focused window ({haystack}) matched an ignore pattern");
+                    return Ok(());
+                } else {
+                    tracing::trace!("Focused window ({haystack}) did not match any ignore pattern");
+                }
+            }
+            Ok(None) => tracing::warn!("No focused window found"),
+            Err(e) => trace_err(&e.wrap_err("Failed to get the active toplevel")),
+        }
     }
 
     // Set by `wl-clipboard`
@@ -116,62 +144,22 @@ pub fn execute_with_source(path_db: &Path, args: StoreArgs, mut source: impl Rea
         return Ok(());
     }
 
-    // Check user-provided ignore patterns
-    if let Some(regexes) = ignore_pattern
-        && !regexes.is_empty()
-        && matches!(
-            content_inspector::inspect(&buf),
-            ContentType::UTF_8 | ContentType::UTF_8_BOM
-        )
-        && regexes
-            .iter()
-            .any(|re| re.is_match(&String::from_utf8_lossy(&buf)))
-    {
-        tracing::debug!("content matched an ignore pattern");
-        return Ok(());
-    }
-
-    // Check user-provided window ignore patterns
-    if let Some(regexes) = window_ignore_pattern
-        && !regexes.is_empty()
-    {
-        match get_active_toplevel() {
-            Ok(Some(active_top_window)) => {
-                let title = active_top_window
-                    .title
-                    .unwrap_or_else(|| String::from("[untitled]"));
-                let app_id = active_top_window
-                    .app_id
-                    .unwrap_or_else(|| String::from("[unknown]"));
-                let haystack = format!("{app_id}: {title}");
-
-                tracing::debug!("focused window: ({haystack})");
-                if regexes.iter().any(|re| re.is_match(&haystack)) {
-                    tracing::debug!("Focused window ({haystack}) matched an ignore pattern");
-                    return Ok(());
-                } else {
-                    tracing::trace!("Focused window ({haystack}) did not match any ignore pattern");
-                }
-            }
-            Ok(None) => tracing::warn!("No focused window found"),
-            Err(e) => tracing::error!("Failed to get the active toplevel: {e}"),
-        }
-    }
-
-    // Only get DB connection after parsing STDIN - avoid locking
-    let conn = &init_db(path_db)?;
-
-    // Delete old entries
-    let max_age = max_age.as_secs();
-    if max_age != 0 {
-        let timestamp = now() - max_age;
-        delete_entries_older_than(conn, timestamp)?;
-    }
-
     // Setup additional data to be stored for the entry
     let entry = {
         // Inspect the content type
         let content_type = content_inspector::inspect(&buf);
+
+        // Check user-provided ignore patterns
+        if let Some(regexes) = ignore_pattern
+            && !regexes.is_empty()
+            && matches!(content_type, ContentType::UTF_8 | ContentType::UTF_8_BOM)
+            && regexes
+                .iter()
+                .any(|re| re.is_match(&String::from_utf8_lossy(&buf)))
+        {
+            tracing::debug!("content matched an ignore pattern");
+            return Ok(());
+        }
 
         // Store extra information for images and other binary data
         let (mut mimetype, mut extra_preview_data) = (None, None);
@@ -196,6 +184,18 @@ pub fn execute_with_source(path_db: &Path, args: StoreArgs, mut source: impl Rea
             ..Default::default()
         }
     };
+
+    // Only get DB connection after we're ready to execute queries:
+    // - after parsing STDIN (avoid locking)
+    // - after setting up the clipboard entry
+    let conn = &init_db(path_db)?;
+
+    // Delete old entries
+    let max_age = max_age.as_secs();
+    if max_age != 0 {
+        let timestamp = now() - max_age;
+        delete_entries_older_than(conn, timestamp)?;
+    }
 
     // Upsert new entry
     upsert_entry(conn, entry)?;

@@ -2,6 +2,7 @@ use std::{
     borrow::Cow,
     io::{
         BufWriter,
+        StdoutLock,
         Write,
         stdout,
     },
@@ -13,7 +14,6 @@ use std::{
             AtomicUsize,
             Ordering,
         },
-        mpsc::sync_channel,
     },
     thread,
     time::{
@@ -189,62 +189,72 @@ fn execute_inner(path_db: &Path, args: ListArgs, show_output: bool) -> Result<()
         return Ok(());
     }
 
-    // Use multiple threads to generate entry previews
-    let previews = thread::scope(move |s| {
-        let len = entries.len();
-        let (tx, rx) = sync_channel(len);
-        let data = Arc::new((AtomicUsize::new(0), entries));
-
-        let num_threads: usize = thread::available_parallelism()
-            .unwrap_or(NonZero::new(1).unwrap())
-            .into();
-
-        for _ in 0..num_threads {
-            let tx = tx.clone();
-            let data = Arc::clone(&data);
-            let fields = fields.clone();
-            s.spawn(move || {
-                let (index, entries) = data.as_ref();
-                while let i = index.fetch_add(1, Ordering::Relaxed)
-                    && i < entries.len()
-                {
-                    tx.send((i, output(&entries[i], preview_width, &fields).into_bytes()))
-                        .expect("channel shouldn't be closed");
-                }
-            });
-        }
-        drop(tx);
-
-        let mut output = vec![vec![]; len];
-        while let Ok((i, s)) = rx.recv() {
-            output[i] = s;
-        }
-        output
-    });
+    let num_threads: usize = thread::available_parallelism()
+        .unwrap_or(NonZero::new(1).unwrap())
+        .into();
 
     // Write previews to STDOUT
     let stdout = stdout();
     let stdout = stdout.lock();
     let mut writer = BufWriter::with_capacity(12 * 1024, stdout);
 
-    for mut entry in previews {
-        entry.push(b'\n');
-        let entry = entry.as_slice();
-
-        if !show_output {
-            continue;
+    // Use multiple threads to generate entry previews, if multiple threads are
+    // available
+    if num_threads == 1 {
+        for entry in entries.iter() {
+            let entry = output(entry, preview_width, &fields).into_bytes();
+            if show_output {
+                write_output(&mut writer, &entry)?;
+            }
         }
+    } else {
+        writer = thread::scope::<_, Result<BufWriter<StdoutLock>>>(move |s| {
+            let len = entries.len();
+            let (tx, mut rx) = ordered_channel::bounded(len);
+            let data = Arc::new((AtomicUsize::new(0), entries));
 
-        writer
-            .write(entry)
-            .into_diagnostic()
-            .context("failed to write to STDOUT")?;
-    }
+            for _ in 0..num_threads {
+                let tx = tx.clone();
+                let data = Arc::clone(&data);
+                let fields = fields.clone();
+                s.spawn(move || {
+                    let (index, entries) = data.as_ref();
+                    while let i = index.fetch_add(1, Ordering::Relaxed)
+                        && i < entries.len()
+                    {
+                        tx.send(i, output(&entries[i], preview_width, &fields).into_bytes())
+                            .expect("channel shouldn't be closed");
+                    }
+                });
+            }
+            drop(tx);
+
+            while let Ok(entry) = rx.recv() {
+                if show_output {
+                    write_output(&mut writer, &entry)?;
+                }
+            }
+
+            Ok(writer)
+        })?;
+    };
 
     // Flush all remaining output in the buffered writer
     ignore_broken_pipe(writer.flush())
         .into_diagnostic()
         .context("failed to flush STDOUT")
+}
+
+fn write_output(writer: &mut BufWriter<StdoutLock>, entry: &[u8]) -> Result<()> {
+    writer
+        .write(entry)
+        .into_diagnostic()
+        .context("failed to write to STDOUT")?;
+    writer
+        .write(b"\n")
+        .map(|_| ())
+        .into_diagnostic()
+        .context("failed to write to STDOUT")
 }
 
 #[tracing::instrument(skip(path_db))]

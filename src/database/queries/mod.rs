@@ -2,7 +2,7 @@ use miette::{
     Context,
     IntoDiagnostic,
     Result,
-    miette,
+    bail,
 };
 use rusqlite::{
     Connection,
@@ -152,7 +152,7 @@ pub fn delete_entry_by_id(conn: &Connection, id: u64) -> Result<()> {
         .context("failed to execute: delete specific entry")?;
 
     if changed == 0 {
-        return Err(miette!("entry not found"));
+        bail!("entry not found");
     }
     assert_eq!(changed, 1, "should only delete specified entry");
 
@@ -180,7 +180,7 @@ pub fn delete_entry_by_position(conn: &Connection, index: usize) -> Result<()> {
         .context("couldn't delete entry by position")?;
 
     if changed == 0 {
-        return Err(miette!("database is empty"));
+        bail!("database is empty");
     }
     assert_eq!(changed, 1, "should only delete a single entry");
 

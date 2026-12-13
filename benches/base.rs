@@ -31,10 +31,11 @@ fn get_temp() -> NamedTempFile {
 
 static DB: LazyLock<NamedTempFile> = LazyLock::new(|| {
     let db = get_temp();
-    for n in 0..defaults::MAX_ENTRIES {
+    let mut bytes = Vec::with_capacity(defaults::MAX_ENTRIES);
+    for _ in 0..defaults::MAX_ENTRIES {
+        bytes.push(b'1');
         let args = StoreArgs::default();
-        let bytes = "0".repeat(n).into_bytes();
-        store::execute_with_source(db.path(), args, Cursor::new(bytes)).expect("failed to store");
+        store::execute_with_source(db.path(), args, Cursor::new(&bytes)).expect("failed to store");
     }
     db
 });
@@ -46,7 +47,7 @@ fn store(bencher: Bencher, n: usize) {
     let bytes = "0".repeat(n).into_bytes();
 
     bencher.bench_local(|| {
-        store::execute_with_source(db.path(), args.clone(), Cursor::new(bytes.clone()))
+        store::execute_with_source(db.path(), args.clone(), Cursor::new(&bytes))
             .expect("failed to store");
     })
 }

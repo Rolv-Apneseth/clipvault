@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0](https://github.com/Rolv-Apneseth/clipvault/compare/v1.3.0...v2.0.0) - 2026-12-19
+
+### Performance
+
+- disable PRAGMA settings other than WAL journal mode
+- *(store)* check window ignore pattern before any other processing
+- *(store)* only initialise database collection after setting up clipboard entry
+- *(store)* don't inspect buffer content twice when checking ignore patterns
+- *(list)* optimise single-threaded case and avoid storing all preview output
+
 ## [1.3.0](https://github.com/Rolv-Apneseth/clipvault/compare/v1.2.0...v1.3.0) - 2026-07-11
 
 ### Added
